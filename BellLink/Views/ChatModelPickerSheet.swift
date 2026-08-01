@@ -128,9 +128,28 @@ struct ChatModelPickerSheet: View {
             #else
             .searchable(text: $query, placement: .toolbar, prompt: "Search models or providers")
             #endif
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
+            #if os(macOS)
+            .toolbarBackground(.ultraThinMaterial, for: .windowToolbar)
+            #else
+            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+            #endif
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                HStack {
+                    Spacer(minLength: 0)
                     Button("Done") { dismiss() }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Theme.interactive)
+                        .keyboardShortcut(.cancelAction)
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 12)
+                .background {
+                    BellGlassBarBackground(
+                        tint: Theme.canvas,
+                        separator: Theme.hairline,
+                        tintOpacity: 0.34,
+                        reduceTransparency: false
+                    )
                 }
             }
             .task {
@@ -407,9 +426,15 @@ struct ChatModelPickerSheet: View {
 
     private func selectRecent(providerID: String, modelID: String) {
         guard let provider = engine.availableProviders.first(where: { $0.id == providerID }) else { return }
+        // A live provider catalog can remove or rename a model after it was
+        // recorded in Recents. Do not persist an invalid activeModelID; fall
+        // back to the provider's current default instead.
+        let model = engine.availableModels(for: provider).contains(modelID)
+            ? modelID
+            : provider.defaultModel
         let needsKey = AgentEngine.requiresAPIKey(provider.id) && !engine.isProviderReady(provider.id)
         let ready = engine.isProviderReady(provider.id) || provider.id == ProviderID.custom
-        selectOrConfigure(provider: provider, model: modelID, needsKey: needsKey, ready: ready, appleBlocked: false)
+        selectOrConfigure(provider: provider, model: model, needsKey: needsKey, ready: ready, appleBlocked: false)
     }
 
     private func applyPendingSelectionIfReady() {
@@ -505,14 +530,11 @@ struct ChatModelPickerSheet: View {
             let ready = engine.isProviderReady(provider.id)
                 || provider.id == ProviderID.custom
                 || ProviderID.isApple(provider.id)
-            // Hide empty providers when filtering/searching; keep unconfigured discoverable on All.
-            if models.isEmpty {
-                if !normalizedQuery.isEmpty || filter != .all { return nil }
-                return nil
-            }
-            // On All with no query, still show providers that have models after catalog filter —
-            // filteredModels already applies capability filter.
-            _ = ready
+            // A provider section is only useful when there is at least one
+            // selectable model after search/filtering. Keep the rule identical
+            // for All, search, and capability filters so empty sections cannot
+            // consume the visible sheet height and hide real model rows.
+            guard !models.isEmpty else { return nil }
             return ProviderModelEntry(provider: provider, models: models, isReady: ready)
         }
     }

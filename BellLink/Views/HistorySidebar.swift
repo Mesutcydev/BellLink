@@ -9,6 +9,7 @@ struct HistorySidebar: View {
     var onShowSettings: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.resolvedTheme) private var theme
 
     @State private var renameTarget: SavedConversation?
@@ -70,7 +71,7 @@ struct HistorySidebar: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
             Text(Theme.appShortName)
-                .font(.title2.weight(.semibold))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
 
@@ -80,20 +81,31 @@ struct HistorySidebar: View {
                 onShowSettings()
             } label: {
                 Image(systemName: "gearshape")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(width: 32, height: 32)
+                    .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(BellToolbarIconButtonStyle())
             .accessibilityLabel("Settings")
             .disabled(progress < 0.55)
             .opacity(progress < 0.55 ? 0.45 : 1)
         }
+        #if os(macOS)
+        .padding(.leading, 76)
+        #else
         .padding(.leading, 22)
+        #endif
         .padding(.trailing, 12)
         .padding(.top, 8)
         .padding(.bottom, 10)
+        .background {
+            BellTitlebarGlassBackground(
+                tint: theme.drawerBackground,
+                separator: theme.separator,
+                tintOpacity: colorScheme == .dark ? 0.12 : 0.08,
+                reduceTransparency: theme.reduceTransparency
+            )
+        }
     }
 
     private var searchHeader: some View {
@@ -133,11 +145,22 @@ struct HistorySidebar: View {
                     .listRowInsets(EdgeInsets(top: 2, leading: 12, bottom: 2, trailing: 12))
                     .listRowSeparator(.hidden)
 
-                if showsEmptyRecentsPlaceholder {
-                    Text(emptyPlaceholderText)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 4)
+                    if showsEmptyRecentsPlaceholder {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Image(systemName: query.isEmpty ? "bubble.left.and.bubble.right" : "magnifyingglass")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(theme.secondaryLabel)
+                        Text(query.isEmpty ? "No conversations yet" : emptyPlaceholderText)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(theme.drawerForeground)
+                        if query.isEmpty {
+                            Text("New chats will appear here.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(theme.secondaryLabel)
+                        }
+                    }
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 4)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 }
@@ -320,13 +343,14 @@ struct HistorySidebar: View {
         HStack(spacing: 6) {
             if let systemImage {
                 Image(systemName: systemImage)
-                    .font(.caption.weight(.semibold))
+                .font(.system(size: 10.5, weight: .semibold))
             }
             Text(title)
-                .font(.subheadline.weight(.semibold))
+                .font(.system(size: 10.5, weight: .semibold))
         }
         .foregroundStyle(.secondary)
         .textCase(nil)
+        .tracking(0.7)
     }
 
     private var newConversationRow: some View {
@@ -366,9 +390,9 @@ struct HistorySidebar: View {
                 }
             } label: {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(.primary)
-                    .frame(width: 48, height: 48)
+                    .frame(width: 36, height: 36)
                     .background(theme.chipFill, in: Circle())
                     .contentShape(Circle())
             }
@@ -388,10 +412,10 @@ struct HistorySidebar: View {
                     Text("New Chat")
                         .font(.subheadline.weight(.semibold))
                 }
-                .foregroundStyle(theme.accentOnAccent)
-                .padding(.horizontal, 18)
-                .frame(height: 48)
-                .background(theme.drawerAccent, in: Capsule())
+                .foregroundStyle(Theme.primaryActionForeground)
+                    .padding(.horizontal, 15)
+                    .frame(height: 38)
+                    .background(Theme.primaryActionFill, in: Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("New Chat")
@@ -401,7 +425,15 @@ struct HistorySidebar: View {
         .padding(.horizontal, 18)
         .padding(.top, 10)
         .padding(.bottom, 10)
-        .background(theme.drawerBackground)
+        .background {
+            BellGlassBarBackground(
+                tint: theme.drawerBackground,
+                separator: theme.separator,
+                tintOpacity: colorScheme == .dark ? 0.24 : 0.16,
+                reduceTransparency: theme.reduceTransparency,
+                separatorEdge: .top
+            )
+        }
     }
 
     // MARK: - Data
@@ -469,6 +501,8 @@ private struct SidebarConversationRow: View {
     let action: () -> Void
 
     @Environment(\.resolvedTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
@@ -514,12 +548,24 @@ private struct SidebarConversationRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 10)
             .background(
-                isCurrent ? theme.drawerAccent.opacity(0.12) : Color.clear,
+                isCurrent
+                    ? theme.drawerAccent.opacity(colorScheme == .dark ? 0.18 : 0.12)
+                    : (isHovered ? theme.accent.opacity(colorScheme == .dark ? 0.10 : 0.06) : Color.clear),
                 in: RoundedRectangle(cornerRadius: 14, style: .continuous)
             )
+            .overlay {
+                if isCurrent {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(theme.drawerAccent.opacity(0.28), lineWidth: 0.7)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .animation(.easeOut(duration: 0.14), value: isHovered)
+        .onHover { hovering in
+            isHovered = hovering
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabelText)
         .accessibilityHint("Opens this conversation")

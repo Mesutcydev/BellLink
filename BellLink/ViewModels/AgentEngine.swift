@@ -124,9 +124,9 @@ final class AgentEngine: ObservableObject {
             Task { @MainActor in self?.disconnectForBackground() }
         }
         isAppActive = UIApplication.shared.applicationState == .active
-        // Keychain reads can block on macOS while the security daemon decrypts
-        // synchronizable items. Warm the cache away from the main actor, then
-        // publish the result so the first window is not held behind SecItemCopyMatching.
+        // Read only Keychain item metadata at launch. Decrypting every saved
+        // provider key here produces one authorization prompt per item on macOS;
+        // the provider credential is decrypted lazily when it is actually used.
         Task { @MainActor [weak self] in
             await Task.detached(priority: .utility) {
                 ProviderCredentials.warmKnownProviders()
@@ -245,9 +245,17 @@ final class AgentEngine: ObservableObject {
     /// Persist a provider API key and refresh connection state for observers.
     @discardableResult
     func setProviderAPIKey(_ value: String?, for providerID: String) -> Bool {
+        let action = Keychain.commitAction(for: value)
         let ok = Keychain.set(value, for: Keychain.providerKey(providerID))
         if ok {
-            ProviderCredentials.didUpdateKey(for: providerID)
+            switch action {
+            case .store(let token):
+                ProviderCredentials.didUpdateKey(for: providerID, token: token)
+            case .clear:
+                ProviderCredentials.didUpdateKey(for: providerID, token: nil)
+            case .preserve:
+                break
+            }
             refreshConnectedProviders()
         }
         return ok

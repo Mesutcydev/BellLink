@@ -18,27 +18,18 @@ struct ThemeColor: Codable, Equatable, Hashable, Sendable {
     }
 
     init(hex: String, alpha: Double = 1) {
-        let s = hex.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
-        var v: UInt64 = 0
-        guard !s.isEmpty, Scanner(string: s).scanHexInt64(&v) else {
+        guard let parsed = Self.parseHex(hex) else {
             self.init(r: 0, g: 0, b: 0, a: alpha)
             return
         }
-        if s.count <= 6 {
-            self.init(
-                r: Double((v >> 16) & 0xFF) / 255,
-                g: Double((v >> 8) & 0xFF) / 255,
-                b: Double(v & 0xFF) / 255,
-                a: alpha
-            )
-        } else {
-            self.init(
-                r: Double((v >> 24) & 0xFF) / 255,
-                g: Double((v >> 16) & 0xFF) / 255,
-                b: Double((v >> 8) & 0xFF) / 255,
-                a: Double(v & 0xFF) / 255
-            )
-        }
+        self.init(r: parsed.r, g: parsed.g, b: parsed.b, a: parsed.a ?? alpha)
+    }
+
+    /// Parses user-entered hex without silently turning malformed text into
+    /// black. Supports #RGB, #RGBA, #RRGGBB, and #RRGGBBAA.
+    init?(validatedHex hex: String) {
+        guard let parsed = Self.parseHex(hex) else { return nil }
+        self.init(r: parsed.r, g: parsed.g, b: parsed.b, a: parsed.a ?? 1)
     }
 
     init(color: Color) {
@@ -114,6 +105,50 @@ struct ThemeColor: Codable, Equatable, Hashable, Sendable {
 
     private static func clamp01(_ v: Double) -> Double {
         min(max(v, 0), 1)
+    }
+
+    private static func parseHex(_ hex: String) -> (r: Double, g: Double, b: Double, a: Double?)? {
+        let string = hex.trimmingCharacters(in: CharacterSet(charactersIn: "# \t\n\r"))
+        guard [3, 4, 6, 8].contains(string.count),
+              let value = UInt64(string, radix: 16) else { return nil }
+
+        func byte(_ value: UInt64) -> Double { Double(value) / 255 }
+        func nibble(_ value: UInt64) -> Double {
+            Double(value * 17) / 255
+        }
+
+        switch string.count {
+        case 3:
+            return (
+                nibble((value >> 8) & 0xF),
+                nibble((value >> 4) & 0xF),
+                nibble(value & 0xF),
+                nil
+            )
+        case 4:
+            return (
+                nibble((value >> 12) & 0xF),
+                nibble((value >> 8) & 0xF),
+                nibble((value >> 4) & 0xF),
+                nibble(value & 0xF)
+            )
+        case 6:
+            return (
+                byte((value >> 16) & 0xFF),
+                byte((value >> 8) & 0xFF),
+                byte(value & 0xFF),
+                nil
+            )
+        case 8:
+            return (
+                byte((value >> 24) & 0xFF),
+                byte((value >> 16) & 0xFF),
+                byte((value >> 8) & 0xFF),
+                byte(value & 0xFF)
+            )
+        default:
+            return nil
+        }
     }
 }
 

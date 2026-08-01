@@ -92,6 +92,16 @@ struct BellWorkspaceContainer<Content: View>: View {
                 }
             }
             .environment(\.workspaceProgress, clamped)
+            #if os(macOS)
+            // Window controls must stay at the actual window edge while the
+            // chat panel slides aside to reveal the history drawer.
+            .overlay(alignment: .topLeading) {
+                BellWindowControls()
+                    .padding(.leading, 12)
+                    .safeAreaPadding(.top)
+                    .zIndex(10)
+            }
+            #endif
         }
         .onAppear {
             progress = isOpen ? 1 : 0
@@ -117,35 +127,26 @@ struct BellWorkspaceContainer<Content: View>: View {
 
     @ViewBuilder
     private func chatPanel(clamped: CGFloat, sidebarWidth: CGFloat, screenWidth: CGFloat) -> some View {
-        let radius = reduceMotion ? 0 : 32 * clamped
-        let scale = reduceMotion ? 1 : (1 - 0.012 * clamped) // → 0.988
-        let shadowOpacity = reduceMotion ? 0 : 0.32 * clamped
         let offset = sidebarWidth * clamped
-
-        let shape = UnevenRoundedRectangle(
-            topLeadingRadius: isRTL ? 0 : radius,
-            bottomLeadingRadius: isRTL ? 0 : radius,
-            bottomTrailingRadius: isRTL ? radius : 0,
-            topTrailingRadius: isRTL ? radius : 0,
-            style: .continuous
-        )
+        let availableWidth = max(screenWidth - offset, 0)
 
         content()
-            .frame(width: screenWidth)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // Always claim the full panel so taps never fall through to the sidebar when closed.
+            // The chat pane owns only the visible width. Keeping a full-width
+            // view here made the drawer look like a second rounded window and
+            // pushed the title/composer out of the pane when it opened.
+            .frame(width: availableWidth)
+            .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .background(theme.chatBackground)
-            .clipShape(shape)
-            .compositingGroup()
-            .scaleEffect(scale, anchor: isRTL ? .leading : .trailing)
             .offset(x: leadingSign * offset)
-            .shadow(
-                color: Color.black.opacity(shadowOpacity),
-                radius: 18,
-                x: leadingSign * -10 * clamped,
-                y: 0
-            )
+            .overlay(alignment: isRTL ? .trailing : .leading) {
+                if clamped > 0.01 {
+                    Rectangle()
+                        .fill(theme.separator.opacity(0.5))
+                        .frame(width: 0.5)
+                        .allowsHitTesting(false)
+                }
+            }
             // Offset keeps the layout hit box in place — disable chat hits once the
             // drawer owns the leading region so New conversation / rows stay tappable.
             .allowsHitTesting(clamped <= 0.55)
@@ -182,7 +183,13 @@ struct BellWorkspaceContainer<Content: View>: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityHidden(true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Close sidebar")
+        .accessibilityHint("Return to the current conversation")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default) {
+            settle(open: false)
+        }
     }
 
     // MARK: - Gestures
@@ -290,16 +297,16 @@ struct BellWorkspaceContainer<Content: View>: View {
         }
     }
 
-    /// ~72–76% on compact, capped ~310–330 pt; keeps ~80–110 pt chat peek.
+    /// Compact, readable navigation rail capped near 300 pt; keeps a useful chat peek.
     static func sidebarWidth(for available: CGFloat, regular: Bool = false) -> CGFloat {
         if regular {
-            return min(max(available * 0.34, 280), 360)
+            return min(max(available * 0.28, 280), 320)
         }
-        let cap: CGFloat = available >= 430 ? 330 : 318
-        let proposed = min(available * 0.74, cap)
+        let cap: CGFloat = available >= 430 ? 300 : 292
+        let proposed = min(available * 0.32, cap)
         // Ensure trailing chat peek is at least ~88 pt.
         let maxWidth = available - 88
-        return min(proposed, maxWidth)
+        return min(max(proposed, 252), maxWidth)
     }
 }
 

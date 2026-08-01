@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 extension Color {
@@ -25,15 +26,32 @@ extension Color {
         })
         #endif
     }
+
+    /// Dynamic color backed by the theme engine's light/dark semantic values.
+    /// Keeping this beside the legacy hex initializer lets older Bell Link
+    /// surfaces consume the same AppTheme palette as newer environment-driven
+    /// views.
+    init(light: ThemeColor, dark: ThemeColor) {
+        #if os(iOS)
+        self = Color(UIColor { trait in
+            UIColor((trait.userInterfaceStyle == .dark ? dark : light).color)
+        })
+        #else
+        self = Color(NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return NSColor((isDark ? dark : light).color)
+        })
+        #endif
+    }
 }
 
 extension Font {
     static func display(_ size: CGFloat, _ weight: Weight = .heavy) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
+        .system(size: size, weight: weight)
     }
 
     static func ui(_ size: CGFloat, _ weight: Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
+        .system(size: size, weight: weight)
     }
 
     static func mono(_ size: CGFloat, _ weight: Weight = .medium) -> Font {
@@ -51,6 +69,41 @@ enum ThemeMode: String, CaseIterable, Identifiable {
         case .light: return .light
         case .dark: return .dark
         }
+    }
+}
+
+/// Compatibility bridge for older views that still read `Theme.*` statics.
+/// The lock keeps palette snapshots safe while the root theme manager publishes
+/// a new draft or applied theme on the main actor.
+enum ThemeRuntime {
+    private static let lock = NSLock()
+    private static var activeTheme = ThemePresets.bellLink
+
+    static func update(_ theme: AppTheme) {
+        lock.lock()
+        activeTheme = theme
+        lock.unlock()
+    }
+
+    static func color(for role: ThemeRole) -> Color {
+        let pair = palettePair(for: role)
+        return Color(light: pair.light, dark: pair.dark)
+    }
+
+    static func layered(_ overlay: ThemeRole, over base: ThemeRole) -> Color {
+        let overlayPair = palettePair(for: overlay)
+        let basePair = palettePair(for: base)
+        return Color(
+            light: overlayPair.light.blended(over: basePair.light),
+            dark: overlayPair.dark.blended(over: basePair.dark)
+        )
+    }
+
+    private static func palettePair(for role: ThemeRole) -> (light: ThemeColor, dark: ThemeColor) {
+        lock.lock()
+        let theme = activeTheme
+        lock.unlock()
+        return (theme.light[role], theme.dark[role])
     }
 }
 
@@ -72,14 +125,14 @@ enum Theme {
     }
 
     enum Radius {
-        /// Compact fields / chips (~12–14 pt).
-        static let control: CGFloat = 12
-        /// L3 interactive items (~14–18).
-        static let card: CGFloat = 16
-        /// L2 section surfaces (~20–24).
-        static let panel: CGFloat = 22
-        /// Floating glass composer surface.
-        static let composer: CGFloat = 30
+        /// Compact fields / icon controls.
+        static let control: CGFloat = 9
+        /// Interactive cards and rows.
+        static let card: CGFloat = 14
+        /// Grouped settings surfaces.
+        static let panel: CGFloat = 16
+        /// Floating composer surface.
+        static let composer: CGFloat = 22
     }
 
     enum Typography {
@@ -93,14 +146,31 @@ enum Theme {
         static let buttonLabel = Font.body.weight(.semibold)
     }
 
-    /// Warm yellow — brand identity only (pepper art, tiny status marks). Never theme-tinted.
-    static let brandYellow = Color(light: "F5C518", dark: "FFD54A")
-    /// Cool sky blue — interactive fallback when ResolvedTheme is unavailable.
-    /// Prefer `@Environment(\.resolvedTheme).accent` in chat chrome.
-    static let interactive = Color(light: "1F6FA8", dark: "4AA3DE")
-    static let interactivePressed = Color(light: "185A88", dark: "2F8BCB")
+    /// Warm pepper yellow — the identity color, reserved for brand and semantic emphasis.
+    static let brandYellow = Color(light: "F4C542", dark: "FFD45B")
+    static let brandYellowStrong = Color(light: "DEA91E", dark: "E7B438")
+    /// Quiet warm hover/selection wash. Keep this dark value near graphite so
+    /// brand yellow remains an accent instead of turning whole cards amber.
+    static let brandYellowSoft = Color(light: "FFF4C7", dark: "2A291F")
+    static let brandYellowHighlight = Color(light: "FFE98A", dark: "FFE98A")
+    static let brandStem = Color(light: "438A57", dark: "65A776")
+    static let softPeriwinkle = Color(light: "8179D8", dark: "8E89D7")
+    static let softSky = Color(light: "5C8FD9", dark: "78A9E7")
+    static let softSage = Color(light: "6E9B7A", dark: "78A786")
+    static let warmCanvas = Color(light: "F7F7F4", dark: "111214")
+    static let secondaryWarmCanvas = Color(light: "F2F2EF", dark: "161719")
+    static let primaryText = Color(light: "1D1D1F", dark: "F5F5F7")
+    static let secondaryText = Color(light: "69696F", dark: "A5A5AC")
+    static let tertiaryText = Color(light: "96969D", dark: "73737B")
+    static let primaryActionFill = Color(light: "1D1D1F", dark: "FFD45B")
+    static let primaryActionForeground = Color(light: "FFFFFF", dark: "17181A")
+    /// Semantic accent used by legacy/static surfaces. The theme manager keeps
+    /// this bridge synchronized so presets and custom colors do not fall back to
+    /// Bell Link blue outside the chat view.
+    static var interactive: Color { ThemeRuntime.color(for: .accent) }
+    static var interactivePressed: Color { ThemeRuntime.color(for: .accent).opacity(0.82) }
     /// Ink / graphite for outlines and motif connectors.
-    static let ink = Color(light: "1C1C1E", dark: "E8E8EA")
+    static let ink = Color(light: "1D1D1F", dark: "F5F5F7")
 
     enum Accent: String, CaseIterable, Identifiable {
         case teal, sky, cobalt, emerald, slate
@@ -133,9 +203,9 @@ enum Theme {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "accentColor") }
     }
 
-    /// Functional tint for buttons/links (sky blue by default via accent).
-    static var brand: Color { accent.base }
-    static var brandEnd: Color { accent.hi }
+    /// Functional tint for buttons/links.
+    static var brand: Color { interactive }
+    static var brandEnd: Color { interactivePressed }
 
     static var brandGradient: LinearGradient {
         LinearGradient(colors: [brand, brandEnd], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -145,33 +215,33 @@ enum Theme {
     static let danger = Color(light: "C0392B", dark: "FF6B6B")
     static let t2 = Color.secondary
     /// Translucent chip — prefer over solid system grey fills.
-    static let chip = Color(light: "000000", dark: "FFFFFF").opacity(0.07)
-    static let hairline = Color.primary.opacity(0.10)
-    static let glassBorder = Color.white.opacity(0.10)
+    static var chip: Color { ThemeRuntime.color(for: .chipFill) }
+    static var hairline: Color { ThemeRuntime.color(for: .separator) }
+    static var glassBorder: Color { ThemeRuntime.color(for: .separator) }
 
     // MARK: Response action bar — glass, not solid tertiary grey
 
     enum ResponseAction {
-        static let surface = Color(light: "FFFFFF", dark: "000000")
-        static let foreground = Color.primary.opacity(0.48)
-        static let foregroundActive = Color.primary.opacity(0.92)
-        static let border = Color.primary.opacity(0.10)
-        static let pressed = Color.primary.opacity(0.08)
-        static let listenActive = Color.primary.opacity(0.10)
+        static var surface: Color { ThemeRuntime.color(for: .toolbarBackground) }
+        static var foreground: Color { ThemeRuntime.color(for: .toolbarForeground).opacity(0.48) }
+        static var foregroundActive: Color { ThemeRuntime.color(for: .toolbarForeground).opacity(0.92) }
+        static var border: Color { ThemeRuntime.color(for: .separator) }
+        static var pressed: Color { ThemeRuntime.color(for: .chipFill) }
+        static var listenActive: Color { ThemeRuntime.color(for: .chipFill) }
     }
     /// Main chat / modal canvas — semantic system background.
-    static let canvas = Color(uiColor: .systemBackground)
-    static let secondaryCanvas = Color(uiColor: .systemBackground)
-    static let surface = Color(uiColor: .secondarySystemGroupedBackground)
-    static let elevatedSurface = Color(uiColor: .tertiarySystemFill)
-    static let groupedCanvas = Color(uiColor: .systemGroupedBackground)
-    static let graphite = Color(uiColor: .systemGray6)
-    static let composerFill = Color(uiColor: .secondarySystemBackground)
-    static let headerFill = Color(uiColor: .systemBackground)
+    static var canvas: Color { ThemeRuntime.color(for: .chatBackground) }
+    static var secondaryCanvas: Color { ThemeRuntime.color(for: .toolbarBackground) }
+    static var surface: Color { ThemeRuntime.layered(.chipFill, over: .chatBackground) }
+    static var elevatedSurface: Color { ThemeRuntime.color(for: .composerBackground) }
+    static var groupedCanvas: Color { ThemeRuntime.color(for: .drawerBackground) }
+    static var graphite: Color { ThemeRuntime.color(for: .codeBackground) }
+    static var composerFill: Color { ThemeRuntime.color(for: .composerBackground) }
+    static var headerFill: Color { ThemeRuntime.color(for: .toolbarBackground) }
     /// Hairline used around grouped cards so their edges remain legible in both appearances.
-    static let cardBorder = Color.primary.opacity(0.075)
+    static var cardBorder: Color { ThemeRuntime.color(for: .separator) }
     /// Subtle brand wash for secondary-screen backgrounds.
-    static let brandWash = Color(light: "DCEFFD", dark: "0A2638")
+    static var brandWash: Color { ThemeRuntime.color(for: .accent).opacity(0.12) }
 
     static let spring = Animation.spring(response: 0.28, dampingFraction: 0.86)
     static let snappy = Animation.spring(response: 0.24, dampingFraction: 0.88)

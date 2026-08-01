@@ -61,15 +61,20 @@ struct HistoryToolbarButton: View {
     var isOpen: Bool
     var action: () -> Void
 
+    @Environment(\.resolvedTheme) private var theme
+
     var body: some View {
         Button(action: action) {
             Image(systemName: isOpen ? "sidebar.leading" : "line.3.horizontal")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.primary)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 32, height: 32)
+                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BellToolbarIconButtonStyle())
+        .background(
+            isOpen ? theme.accent.opacity(0.12) : .clear,
+            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+        )
         .accessibilityLabel(isOpen ? "Close sidebar" : "Open chats")
         .accessibilityAddTraits(isOpen ? .isSelected : [])
     }

@@ -1,6 +1,11 @@
 import XCTest
 @testable import Bell_Link
 
+#if os(macOS)
+import AppKit
+import SwiftUI
+#endif
+
 @MainActor
 final class ProviderCatalogTests: XCTestCase {
     func testConnectableProvidersComeFromTheCanonicalRegistry() {
@@ -43,4 +48,69 @@ final class ProviderCatalogTests: XCTestCase {
         XCTAssertEqual(Keychain.commitAction(for: "   "), .preserve)
         XCTAssertEqual(Keychain.commitAction(for: "  next-secret  "), .store("next-secret"))
     }
+
+    func testThemeHexInputSupportsShortFormsAndRejectsTypos() {
+        XCTAssertEqual(ThemeColor(validatedHex: "#abc")?.hexString, "#AABBCC")
+        XCTAssertEqual(ThemeColor(validatedHex: "#abcd")?.hexString, "#AABBCCDD")
+        XCTAssertEqual(ThemeColor(validatedHex: " 11223380 ")?.hexString, "#11223380")
+        XCTAssertNil(ThemeColor(validatedHex: "#12"))
+        XCTAssertNil(ThemeColor(validatedHex: "#GGG"))
+    }
+
+    #if os(macOS)
+    func testGlassChromeRendersAcrossAppearanceAndAccessibilityVariants() {
+        let variants: [(name: String, scheme: ColorScheme, reduced: Bool)] = [
+            ("light-glass", .light, false),
+            ("dark-glass", .dark, false),
+            ("light-reduced", .light, true),
+            ("dark-reduced", .dark, true),
+        ]
+
+        for variant in variants {
+            let surface = ZStack {
+                (variant.scheme == .dark ? Color.black : Color.white)
+                BellGlassBarBackground(
+                    tint: variant.scheme == .dark ? Color.black : Color.white,
+                    separator: variant.scheme == .dark ? Color.white : Color.black,
+                    tintOpacity: 0.28,
+                    reduceTransparency: variant.reduced
+                )
+            }
+            .frame(width: 360, height: 72)
+            .environment(\.colorScheme, variant.scheme)
+
+            let host = NSHostingView(rootView: surface)
+            host.frame = NSRect(x: 0, y: 0, width: 360, height: 72)
+            host.layoutSubtreeIfNeeded()
+
+            let representation = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: 360,
+                pixelsHigh: 72,
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .deviceRGB,
+                bitmapFormat: [],
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+            )
+            XCTAssertNotNil(representation)
+            guard let representation else { continue }
+
+            host.cacheDisplay(in: host.bounds, to: representation)
+            guard let png = representation.representation(using: .png, properties: [:]) else {
+                XCTFail("Could not render \(variant.name)")
+                continue
+            }
+
+            XCTAssertGreaterThan(png.count, 256, "Rendered \(variant.name) chrome is unexpectedly empty")
+            let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+            attachment.name = "Glass chrome — \(variant.name)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
+    #endif
 }

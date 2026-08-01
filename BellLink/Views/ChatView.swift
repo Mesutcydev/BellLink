@@ -44,6 +44,9 @@ struct ChatView: View {
                 onShowSettings: { showSettings = true }
             )
         }
+        // The window uses a full-size content view; allow the chat canvas and
+        // its glass header to occupy the titlebar safe area as well.
+        .ignoresSafeArea(edges: .top)
         .sheet(isPresented: $showSettings) {
             SettingsView(engine: engine)
                 .presentationBackground(Theme.canvas)
@@ -57,6 +60,13 @@ struct ChatView: View {
                 .presentationCornerRadius(28)
                 .presentationContentInteraction(.scrolls)
                 .presentationBackground(.thinMaterial)
+                #if os(macOS)
+                // macOS does not size this sheet from presentationDetents. Without
+                // an explicit content size, SwiftUI creates a tiny sheet and the
+                // List rows remain in the accessibility tree but are clipped out
+                // of the rendered view.
+                .frame(minWidth: 620, idealWidth: 720, minHeight: 640, idealHeight: 760)
+                #endif
         }
         .sheet(isPresented: $showConnectProvider) {
             ConnectProviderSheet(engine: engine, allowsSkip: true)
@@ -136,7 +146,7 @@ struct ChatView: View {
                     ChatBackgroundView(theme: theme, includeImage: true)
                         .allowsHitTesting(false)
                 }
-                .safeAreaInset(edge: .bottom, spacing: 8) {
+                .safeAreaInset(edge: .bottom, spacing: 0) {
                     VStack(spacing: 6) {
                         if showJumpToLatest {
                             jumpToLatestButton
@@ -166,6 +176,15 @@ struct ChatView: View {
                     .animation(reduceMotion ? nil : Theme.snappy, value: showJumpToLatest)
                     .animation(reduceMotion ? nil : Theme.snappy, value: engine.liveRerouteNotice)
                     .zIndex(100)
+                    .background {
+                        BellGlassBarBackground(
+                            tint: theme.toolbarBackground,
+                            separator: theme.separator,
+                            tintOpacity: colorScheme == .dark ? 0.22 : 0.12,
+                            reduceTransparency: theme.reduceTransparency,
+                            separatorEdge: .top
+                        )
+                    }
                 }
                 .zIndex(0)
             }
@@ -178,11 +197,10 @@ struct ChatView: View {
             Group {
                 if showsBrandWordmark {
                     Text(Theme.appShortName)
-                        .font(.system(.headline, design: .rounded).weight(.semibold))
-                        .tracking(-0.2)
+                        .font(.system(size: 13, weight: .semibold))
                 } else {
                     Text(navigationTitleText)
-                        .font(.headline)
+                        .font(.system(size: 13, weight: .semibold))
                 }
             }
             .lineLimit(1)
@@ -232,6 +250,13 @@ struct ChatView: View {
                     }
                 }
             }
+            #if os(macOS)
+            // The traffic lights live in the fixed window chrome. Keep the
+            // closed chat header's leading controls clear of that group, but
+            // let the header start at the revealed panel edge when the drawer
+            // is open.
+            .padding(.leading, showHistory ? 0 : 58)
+            #endif
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -251,11 +276,11 @@ struct ChatView: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 15, weight: .semibold))
-                .frame(width: 36, height: 36)
-                .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 32, height: 32)
+                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
-        .buttonStyle(ChatHeaderIconButtonStyle())
+        .buttonStyle(BellToolbarIconButtonStyle())
         .accessibilityLabel(label)
         .help(help)
     }
@@ -716,20 +741,26 @@ private struct AttachmentImportFailure: Error, Sendable {
 
 // MARK: - Header scrim
 
-/// The header sits directly on the chat canvas — no material bar. Only a fade in
-/// the canvas's own colour keeps messages legible as they scroll underneath.
+/// Shared glass chrome with a short canvas fade so scrolling content remains legible.
 private struct ChatHeaderScrim: View {
     let theme: ResolvedTheme
     let colorScheme: ColorScheme
 
     var body: some View {
-        Group {
+        ZStack {
+            BellTitlebarGlassBackground(
+                tint: theme.toolbarBackground,
+                separator: theme.separator,
+                tintOpacity: colorScheme == .dark ? 0.12 : 0.07,
+                reduceTransparency: theme.reduceTransparency
+            )
+
             switch theme.backgroundConfig.kind {
             case .none, .solid:
                 LinearGradient(
                     stops: [
-                        .init(color: theme.chatBackground, location: 0),
-                        .init(color: theme.chatBackground, location: 0.75),
+                        .init(color: theme.chatBackground.opacity(0.08), location: 0),
+                        .init(color: theme.chatBackground.opacity(0.04), location: 0.75),
                         .init(color: theme.chatBackground.opacity(0), location: 1),
                     ],
                     startPoint: .top,
@@ -739,8 +770,8 @@ private struct ChatHeaderScrim: View {
                 // Artwork keeps showing through; only darken/lighten enough to read.
                 LinearGradient(
                     colors: colorScheme == .dark
-                        ? [Color.black.opacity(0.45), Color.black.opacity(0)]
-                        : [Color.white.opacity(0.55), Color.white.opacity(0)],
+                        ? [Color.black.opacity(0.12), Color.black.opacity(0)]
+                        : [Color.white.opacity(0.12), Color.white.opacity(0)],
                     startPoint: .top,
                     endPoint: .bottom
                 )
@@ -754,11 +785,26 @@ private struct ChatHeaderScrim: View {
 // MARK: - Empty state
 
 private struct EmptyChatStarter: Identifiable, Hashable {
+    enum Tone: Hashable {
+        case cool
+        case warm
+        case sage
+
+        var icon: Color {
+            switch self {
+            case .cool: return Theme.softPeriwinkle
+            case .warm: return Theme.brandYellowStrong
+            case .sage: return Theme.softSage
+            }
+        }
+    }
+
     let id: String
     let title: String
     let subtitle: String
     let prompt: String
     let symbol: String
+    let tone: Tone
 
     static let defaults: [EmptyChatStarter] = [
         EmptyChatStarter(
@@ -766,21 +812,24 @@ private struct EmptyChatStarter: Identifiable, Hashable {
             title: "Make this clearer",
             subtitle: "Tighten wording",
             prompt: "Rewrite this so it’s clearer and more direct:\n\n",
-            symbol: "text.badge.checkmark"
+            symbol: "text.badge.checkmark",
+            tone: .cool
         ),
         EmptyChatStarter(
             id: "plan",
             title: "Plan the next steps",
             subtitle: "Break it down",
             prompt: "Break this into a short plan with concrete next steps:\n\n",
-            symbol: "list.bullet.rectangle"
+            symbol: "list.bullet.rectangle",
+            tone: .warm
         ),
         EmptyChatStarter(
             id: "decide",
             title: "Help me decide",
             subtitle: "Compare options",
             prompt: "Compare the options and recommend one, with trade-offs:\n\n",
-            symbol: "arrow.left.arrow.right"
+            symbol: "arrow.left.arrow.right",
+            tone: .sage
         ),
     ]
 }
@@ -841,75 +890,104 @@ private struct EmptyChatState: View {
     }
 
     private var starterSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(spacing: 7) {
-                BellLinkBrandMark(size: .hero, showsBacking: true)
-                    .padding(.bottom, 1)
-
-                Text("Try one")
-                    .font(Theme.Typography.sectionEyebrow)
-                    .foregroundStyle(.secondary)
-                    .textCase(.uppercase)
-                    .tracking(0.6)
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-
+        VStack(spacing: 16) {
             VStack(spacing: 8) {
+                BellLinkBrandMark(size: .standard, showsBacking: true, animatesIdle: true)
+
+                Text("BELL LINK ROUTER")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .tracking(1.0)
+                    .foregroundStyle(theme.secondaryLabel)
+
+                Text("What are we working on?")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(theme.assistantBubbleForeground)
+                    .multilineTextAlignment(.center)
+
+                Text("Start with a task and Bell Link will choose the best available model.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(theme.secondaryLabel)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 470)
+            }
+
+            VStack(spacing: 9) {
                 ForEach(Array(EmptyChatStarter.defaults.enumerated()), id: \.element.id) { index, starter in
-                    Button {
-                        UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.5)
-                        onUseStarter(starter.prompt)
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: starter.symbol)
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Theme.interactive)
-                                .frame(width: 36, height: 36)
-                                .background(
-                                    Theme.interactive.opacity(colorScheme == .dark ? 0.16 : 0.10),
-                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                )
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(starter.title)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                Text(starter.subtitle)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Spacer(minLength: 0)
-
-                            Image(systemName: "arrow.up.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 11)
-                        .background(
-                            theme.chipFill,
-                            in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                    EmptyChatStarterCard(starter: starter, onUseStarter: onUseStarter)
+                        .opacity(appeared ? 1 : 0)
+                        .offset(y: appeared ? 0 : (reduceMotion ? 0 : CGFloat(6 + index * 4)))
+                        .animation(
+                            reduceMotion
+                                ? nil
+                                : .spring(response: 0.42, dampingFraction: 0.9).delay(0.05 + Double(index) * 0.05),
+                            value: appeared
                         )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.06), lineWidth: 0.75)
-                        }
-                    }
-                    .buttonStyle(EmptyChatStarterButtonStyle())
-                    .hoverEffect(.lift)
-                    .opacity(appeared ? 1 : 0)
-                    .offset(y: appeared ? 0 : (reduceMotion ? 0 : CGFloat(6 + index * 4)))
-                    .animation(
-                        reduceMotion
-                            ? nil
-                            : .spring(response: 0.42, dampingFraction: 0.9).delay(0.05 + Double(index) * 0.05),
-                        value: appeared
-                    )
-                    .accessibilityHint("Puts a starter prompt in the message field")
                 }
             }
         }
+    }
+}
+
+private struct EmptyChatStarterCard: View {
+    let starter: EmptyChatStarter
+    let onUseStarter: (String) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.resolvedTheme) private var theme
+    @State private var isHovered = false
+
+    var body: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.5)
+            onUseStarter(starter.prompt)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: starter.symbol)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(starter.tone.icon.opacity(0.88))
+                    .frame(width: 36, height: 36)
+                    .background(starter.tone.icon.opacity(0.095), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(starter.tone.icon.opacity(isHovered ? 0.22 : 0.08), lineWidth: 0.65)
+                    }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(starter.title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(theme.assistantBubbleForeground)
+                    Text(starter.subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(theme.secondaryLabel)
+                }
+
+                Spacer(minLength: 0)
+
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.assistantBubbleForeground.opacity(isHovered ? 0.78 : 0.42))
+                    .frame(width: 26, height: 26)
+                    .offset(x: isHovered ? 2 : 0)
+            }
+            .padding(.horizontal, 13)
+            .frame(height: 60)
+        }
+        .buttonStyle(.plain)
+        // Keep the card body neutral; supporting colors belong to the small
+        // icon treatment so the empty state reads as one calm system.
+        .bellSurface(
+            .interactive,
+            cornerRadius: 14,
+            tint: theme.chipFill.opacity(isHovered ? 1.22 : 1)
+        )
+        .offset(y: isHovered && !reduceMotion ? -1 : 0)
+        .shadow(color: isHovered ? Color.black.opacity(0.055) : .clear, radius: 8, y: 3)
+        .animation(.easeOut(duration: 0.18), value: isHovered)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .accessibilityHint("Puts a starter prompt in the message field")
     }
 }
 
@@ -961,23 +1039,6 @@ private struct EmptyChatStarterButtonStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .opacity(configuration.isPressed ? 0.88 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-    }
-}
-
-private struct ChatHeaderIconButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(.primary)
-            .background(
-                Color.primary.opacity(configuration.isPressed ? 0.13 : 0.065),
-                in: RoundedRectangle(cornerRadius: 11, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.7)
-            }
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
