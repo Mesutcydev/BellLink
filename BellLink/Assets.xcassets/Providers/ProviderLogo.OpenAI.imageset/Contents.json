@@ -1,0 +1,26 @@
+{
+  "images": [
+    {
+      "filename": "OpenAI.png",
+      "idiom": "universal",
+      "scale": "1x"
+    },
+    {
+      "filename": "OpenAI@2x.png",
+      "idiom": "universal",
+      "scale": "2x"
+    },
+    {
+      "filename": "OpenAI@3x.png",
+      "idiom": "universal",
+      "scale": "3x"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  },
+  "properties": {
+    "template-rendering-intent": "original"
+  }
+}

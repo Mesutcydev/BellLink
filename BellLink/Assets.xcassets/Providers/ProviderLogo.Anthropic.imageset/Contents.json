@@ -1,0 +1,26 @@
+{
+  "images": [
+    {
+      "filename": "Anthropic.png",
+      "idiom": "universal",
+      "scale": "1x"
+    },
+    {
+      "filename": "Anthropic@2x.png",
+      "idiom": "universal",
+      "scale": "2x"
+    },
+    {
+      "filename": "Anthropic@3x.png",
+      "idiom": "universal",
+      "scale": "3x"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  },
+  "properties": {
+    "template-rendering-intent": "original"
+  }
+}
