@@ -21,22 +21,56 @@ struct BellLinkBrandMark: View {
     var size: Size = .standard
     /// Soft backing only when the source art needs separation from the canvas.
     var showsBacking: Bool = false
+    /// Used by the home hero only; keeps the mark alive without making it busy.
+    var animatesIdle: Bool = false
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isBreathing = false
+    @State private var isHovered = false
 
     var body: some View {
-        Image("BellPepperMark")
-            .resizable()
-            .interpolation(.high)
-            .antialiased(true)
-            .scaledToFit()
-            .frame(width: size.side, height: size.side)
-            .padding(showsBacking ? size.side * 0.08 : 0)
-            .background {
-                if showsBacking {
-                    RoundedRectangle(cornerRadius: size.side * 0.22, style: .continuous)
-                        .fill(Color.primary.opacity(0.06))
-                }
+        ZStack {
+            if animatesIdle {
+                Circle()
+                    .fill(Theme.brandYellow.opacity(0.06))
+                    .frame(width: size.side * 1.28, height: size.side * 1.28)
+                    .blur(radius: 12)
+                    .opacity(isBreathing ? 0.72 : 0.46)
             }
-            .accessibilityHidden(true)
+
+            Image("BellPepperMark")
+                .resizable()
+                .interpolation(.high)
+                .antialiased(true)
+                .scaledToFit()
+                .frame(width: size.side, height: size.side)
+                .padding(showsBacking ? size.side * 0.08 : 0)
+                .background {
+                    if showsBacking {
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .fill(Theme.brandYellowSoft)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.58), lineWidth: 0.6)
+                            }
+                    }
+                }
+                .shadow(color: showsBacking ? Theme.brandYellow.opacity(0.10) : .clear, radius: 8, y: 3)
+        }
+        .scaleEffect(animatesIdle && !reduceMotion ? (isBreathing ? 1.012 : 1) : 1)
+        .scaleEffect(isHovered ? 1.018 : 1)
+        .rotationEffect(.degrees(animatesIdle && !reduceMotion && isBreathing ? 0.35 : 0))
+        .animation(.easeOut(duration: 0.18), value: isHovered)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .onAppear {
+            guard animatesIdle, !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 6.2).repeatForever(autoreverses: true)) {
+                isBreathing = true
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 

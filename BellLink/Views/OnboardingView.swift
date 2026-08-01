@@ -165,7 +165,12 @@ private struct OnboardingFooter: View {
             if reduceTransparency {
                 Theme.canvas
             } else {
-                Rectangle().fill(.bar)
+                BellGlassBarBackground(
+                    tint: Theme.canvas,
+                    separator: Theme.hairline,
+                    tintOpacity: 0.34,
+                    reduceTransparency: false
+                )
             }
         }
         .overlay(alignment: .top) { Divider() }

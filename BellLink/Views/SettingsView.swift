@@ -45,6 +45,7 @@ struct SettingsView: View {
     @ObservedObject private var appLock = AppLock.shared
     @ObservedObject private var themeManager = ThemeManager.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var selection: BellSettingsSection? = .general
     @State private var legalSheet: LegalDocument?
     @State private var showModelPicker = false
@@ -66,15 +67,38 @@ struct SettingsView: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
-        .frame(minWidth: 760, idealWidth: 860, minHeight: 620, idealHeight: 700)
-        .background(Theme.canvas)
+        .frame(minWidth: 760, idealWidth: 800, minHeight: 540, idealHeight: 600)
+        .background(Theme.warmCanvas)
+        .tint(Theme.brandYellowStrong)
+        #if os(macOS)
+        .overlay {
+            BellWindowChromeConfigurator()
+                .frame(width: 1, height: 1)
+                .allowsHitTesting(false)
+        }
+        #endif
         .preferredColorScheme(themeManager.appearanceMode.colorScheme)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack {
+                Spacer(minLength: 0)
                 Button("Done") {
                     CloudPrefs.pushFromUserDefaults()
                     dismiss()
                 }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.primaryActionFill)
+                .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
+            .background {
+                BellGlassBarBackground(
+                    tint: Theme.secondaryWarmCanvas,
+                    separator: Theme.hairline,
+                    tintOpacity: 0.14,
+                    reduceTransparency: reduceTransparency,
+                    separatorEdge: .top
+                )
             }
         }
         .task { await engine.refreshModels() }
@@ -86,6 +110,13 @@ struct SettingsView: View {
             ChatModelPickerSheet(engine: engine)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
+                #if os(macOS)
+                // Keep the model catalog visible on macOS; detents are ignored by
+                // the native sheet host and otherwise produce a near-zero-height
+                // sheet with clipped List content.
+                .frame(minWidth: 620, idealWidth: 720, minHeight: 640, idealHeight: 760)
+                #endif
+                .presentationBackground(.thinMaterial)
         }
     }
 }
@@ -94,13 +125,41 @@ private struct SettingsSidebar: View {
     @Binding var selection: BellSettingsSection?
 
     var body: some View {
-        List(BellSettingsSection.allCases, selection: $selection) { section in
-            Label(section.title, systemImage: section.systemImage)
-                .tag(section)
+        ScrollView {
+            VStack(spacing: 3) {
+                ForEach(BellSettingsSection.allCases) { section in
+                    let isSelected = selection == section
+                    Button {
+                        selection = section
+                    } label: {
+                        Label(section.title, systemImage: section.systemImage)
+                            .font(.system(size: 13.5, weight: isSelected ? .semibold : .regular))
+                            .foregroundStyle(isSelected ? Theme.primaryText : Theme.secondaryText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10)
+                            .frame(height: 34)
+                            .background {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(isSelected ? Theme.brandYellow.opacity(0.22) : .clear)
+                                    .overlay {
+                                        if isSelected {
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .strokeBorder(Theme.brandYellowStrong.opacity(0.18), lineWidth: 0.75)
+                                        }
+                                    }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 8)
         }
-        .listStyle(.sidebar)
-        .navigationTitle("Settings")
         .frame(minWidth: 190, idealWidth: 220)
+        .scrollIndicators(.hidden)
+        .background(Theme.secondaryWarmCanvas)
+        .tint(Theme.brandYellowStrong)
     }
 }
 
@@ -166,10 +225,9 @@ private struct GeneralSettingsDetail: View {
             }
 
             Section {
-                Text("Bell Link keeps provider credentials in Keychain, routes requests directly to the selected provider, and does not require a Bell Link account.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                SettingsCallout(
+                    text: "Bell Link keeps provider credentials in Keychain, routes requests directly to the selected provider, and does not require a Bell Link account."
+                )
             } header: {
                 Text("App behavior")
             }
@@ -206,7 +264,7 @@ private struct RoutingSettingsDetail: View {
                 Toggle(isOn: $engine.smartRoutingEnabled) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Smart Route")
-                            .font(.body)
+                .font(.system(size: 14))
                         Text("Choose a connected model for each request while keeping the reason visible.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -433,7 +491,7 @@ private struct SettingsNavigationRow: View {
                     .foregroundStyle(.primary)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.subheadline)
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -448,13 +506,31 @@ private struct SettingsNavigationRow: View {
                     .lineLimit(1)
             }
 
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
         }
-        .frame(minHeight: 44, alignment: .center)
+        .frame(minHeight: 42, alignment: .center)
         .contentShape(Rectangle())
+    }
+}
+
+private struct SettingsCallout: View {
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "lock.shield")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Theme.brandYellowStrong)
+                .frame(width: 24, height: 24)
+                .background(Theme.brandYellow.opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+
+            Text(text)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .bellSurface(.callout, cornerRadius: 12, tint: Theme.brandYellowSoft.opacity(0.56))
     }
 }
 
@@ -467,6 +543,11 @@ private extension View {
             .navigationTitle(title)
             .frame(maxWidth: 800, maxHeight: .infinity)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            #if os(macOS)
+            .toolbarBackground(.ultraThinMaterial, for: .windowToolbar)
+            #else
+            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+            #endif
     }
 }
 

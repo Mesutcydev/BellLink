@@ -29,7 +29,14 @@ struct ThemeLivePreview: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(resolved.toolbarBackground.opacity(0.92))
+            .background {
+                BellGlassBarBackground(
+                    tint: resolved.toolbarBackground,
+                    separator: resolved.separator,
+                    tintOpacity: 0.28,
+                    reduceTransparency: false
+                )
+            }
 
             ZStack {
                 ChatBackgroundView(
@@ -88,7 +95,14 @@ struct ThemeLivePreview: View {
                     }
             }
             .padding(10)
-            .background(resolved.toolbarBackground.opacity(0.92))
+            .background {
+                BellGlassBarBackground(
+                    tint: resolved.toolbarBackground,
+                    separator: resolved.separator,
+                    tintOpacity: 0.28,
+                    reduceTransparency: false
+                )
+            }
         }
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(

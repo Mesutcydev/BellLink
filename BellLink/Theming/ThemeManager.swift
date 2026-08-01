@@ -27,6 +27,7 @@ final class ThemeManager: ObservableObject {
     private var persistTask: Task<Void, Never>?
     private var imageLoadTask: Task<Void, Never>?
     private var cachedImageFileName: String?
+    private var didBootstrap = false
     private let persistDelayNanos: UInt64 = 350_000_000
 
     private init() {
@@ -34,6 +35,7 @@ final class ThemeManager: ObservableObject {
             ?? ThemeMode.system.rawValue
         self.appearanceMode = ThemeMode(rawValue: modeRaw) ?? .system
         self.appliedTheme = .default
+        ThemeRuntime.update(self.appliedTheme)
     }
 
     var activeTheme: AppTheme { draftTheme ?? appliedTheme }
@@ -46,6 +48,8 @@ final class ThemeManager: ObservableObject {
     // MARK: - Lifecycle
 
     func bootstrap() async {
+        guard !didBootstrap else { return }
+        didBootstrap = true
         do {
             try await ThemeStorageService.shared.prepare()
             if let stored = try await ThemeStorageService.shared.loadTheme() {
@@ -55,6 +59,7 @@ final class ThemeManager: ObservableObject {
             lastError = error.localizedDescription
         }
         await ThemeMigration.migrateIfNeeded(into: self)
+        ThemeRuntime.update(activeTheme)
         await reloadBackgroundImageIfNeeded(for: appliedTheme.background)
         syncLegacyAccentMirror()
     }
@@ -64,11 +69,13 @@ final class ThemeManager: ObservableObject {
     func beginEditing() {
         draftTheme = appliedTheme
         isEditing = true
+        ThemeRuntime.update(activeTheme)
     }
 
     func cancelEditing() {
         draftTheme = nil
         isEditing = false
+        ThemeRuntime.update(activeTheme)
         Task { await reloadBackgroundImageIfNeeded(for: appliedTheme.background) }
     }
 
@@ -78,6 +85,7 @@ final class ThemeManager: ObservableObject {
         appliedTheme = draftTheme
         self.draftTheme = nil
         isEditing = false
+        ThemeRuntime.update(appliedTheme)
         schedulePersist(immediate: true)
         syncLegacyAccentMirror()
         Task {
@@ -92,6 +100,7 @@ final class ThemeManager: ObservableObject {
     func replaceAppliedTheme(_ theme: AppTheme, persist: Bool) {
         appliedTheme = theme
         if !isEditing { draftTheme = nil }
+        ThemeRuntime.update(activeTheme)
         if persist { schedulePersist(immediate: true) }
         Task { await reloadBackgroundImageIfNeeded(for: theme.background) }
         syncLegacyAccentMirror()
@@ -113,6 +122,7 @@ final class ThemeManager: ObservableObject {
         let previousImage = appliedTheme.background.imageFileName
         appearanceMode = .system
         appliedTheme = .default
+        ThemeRuntime.update(appliedTheme)
         schedulePersist(immediate: true)
         syncLegacyAccentMirror()
         UserDefaults.standard.set(Theme.Accent.sky.rawValue, forKey: "accentColor")
@@ -175,6 +185,7 @@ final class ThemeManager: ObservableObject {
         increaseContrast: Bool,
         reduceTransparency: Bool
     ) -> ResolvedTheme {
+        ThemeRuntime.update(activeTheme)
         let dark = colorScheme == .dark
         return ResolvedTheme(
             from: activeTheme,
@@ -207,10 +218,12 @@ final class ThemeManager: ObservableObject {
             var draft = draftTheme ?? appliedTheme
             body(&draft)
             draftTheme = draft
+            ThemeRuntime.update(draft)
         } else {
             var theme = appliedTheme
             body(&theme)
             appliedTheme = theme
+            ThemeRuntime.update(theme)
             schedulePersist()
             syncLegacyAccentMirror()
         }

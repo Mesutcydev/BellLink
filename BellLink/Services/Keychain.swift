@@ -1,6 +1,9 @@
 import Foundation
 import Security
 import OSLog
+#if os(macOS)
+import LocalAuthentication
+#endif
 
 /// Stores API keys in Keychain.
 ///
@@ -129,6 +132,38 @@ enum Keychain {
             return nil
         }
         return string
+    }
+
+    /// Returns account names without asking Keychain to decrypt any secret
+    /// payload. This is used for launch-time connection indicators so startup
+    /// does not open one password prompt per saved provider key.
+    static func providerCredentialAccounts() -> Set<String> {
+        #if os(macOS)
+        return Set(copyAccounts(scope: .legacyLocal))
+        #else
+        return Set(copyAccounts(scope: .synchronizable) + copyAccounts(scope: .legacyLocal))
+        #endif
+    }
+
+    private static func copyAccounts(scope: SyncScope) -> [String] {
+        var query = query(for: "", scope: scope)
+        query.removeValue(forKey: kSecAttrAccount as String)
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        #if os(macOS)
+        // Metadata is sufficient for connection indicators. If the keychain
+        // still requires authentication for enumeration, fail closed instead
+        // of surfacing a dialog during app launch.
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        query[kSecUseAuthenticationContext as String] = context
+        #endif
+
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess,
+              let items = result as? [[String: Any]] else { return [] }
+        return items.compactMap { $0[kSecAttrAccount as String] as? String }
     }
 
     static func get(_ key: String) -> String? {

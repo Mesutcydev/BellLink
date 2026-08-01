@@ -40,23 +40,23 @@ struct ChatCommandComposer: View {
     }
 
     private var ink: Color {
-        colorScheme == .dark ? Color.white.opacity(0.94) : Color.primary
+        theme.composerForeground
     }
 
     private var placeholderColor: Color {
-        colorScheme == .dark ? Color.white.opacity(0.42) : Color.secondary
+        theme.secondaryLabel
     }
 
     private var controlFill: Color {
-        colorScheme == .dark ? Color.white.opacity(0.075) : Color.black.opacity(0.06)
+        theme.chipFill
     }
 
     private var controlStroke: Color {
-        colorScheme == .dark ? Color.white.opacity(0.055) : Color.black.opacity(0.08)
+        theme.separator
     }
 
     private var labelColor: Color {
-        colorScheme == .dark ? Color.white.opacity(0.82) : Color.primary.opacity(0.85)
+        theme.composerForeground.opacity(colorScheme == .dark ? 0.82 : 0.88)
     }
 
     private var placeholder: String {

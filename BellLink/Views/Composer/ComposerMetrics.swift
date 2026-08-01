@@ -10,12 +10,12 @@ enum ComposerMetrics {
     /// The collapsed pill keeps its compact alignment with the adjacent controls.
     static let expandedTextHorizontalInset: CGFloat = 10
     static let expandedTextTopInset: CGFloat = 10
-    static let controlRowPadding: CGFloat = 10
+    static let controlRowPadding: CGFloat = 8
     static let controlSpacing: CGFloat = 8
-    static let controlSize: CGFloat = 44
+    static let controlSize: CGFloat = 40
     /// Secondary controls look lighter while retaining a 44-point hit region.
-    static let secondaryControlVisualSize: CGFloat = 40
-    static let primarySize: CGFloat = 44
+    static let secondaryControlVisualSize: CGFloat = 36
+    static let primarySize: CGFloat = 40
     static let attachmentChipHeight: CGFloat = 48
     static let attachmentRowVerticalPadding: CGFloat = 6
     static let attachmentRowHeight: CGFloat =
@@ -48,8 +48,8 @@ enum ComposerMetrics {
     /// Compact draft preview when the keyboard is dismissed but text remains.
     static let draftPreviewHeight: CGFloat = expandedChrome + editorLineHeight * 2
 
-    static let collapsedCornerRadius: CGFloat = 28
-    static let expandedCornerRadius: CGFloat = 28
+    static let collapsedCornerRadius: CGFloat = 22
+    static let expandedCornerRadius: CGFloat = 20
 
     /// The composer stays subordinate to the transcript. Portrait usually only
     /// needs this clamp when attachments and a long draft are both present.

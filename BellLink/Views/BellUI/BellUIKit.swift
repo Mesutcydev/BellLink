@@ -1,5 +1,9 @@
 import SwiftUI
 
+#if os(macOS)
+import AppKit
+#endif
+
 // MARK: - Design tokens (secondary screens)
 
 enum BellUI {
@@ -21,13 +25,13 @@ enum BellUI {
 
     enum Radius {
         static let badge: CGFloat = 6
-        static let control: CGFloat = 10
+        static let control: CGFloat = 9
         /// L3 interactive item (~14–18).
-        static let item: CGFloat = 16
-        static let group: CGFloat = 16
+        static let item: CGFloat = 12
+        static let group: CGFloat = 12
         /// L2 section surface (~20–24).
-        static let section: CGFloat = 22
-        static let panel: CGFloat = 22
+        static let section: CGFloat = 16
+        static let panel: CGFloat = 16
     }
 
     /// Compact selectable row target (still ≥ 44 pt with padding).
@@ -44,6 +48,11 @@ extension View {
             .background(Theme.canvas)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            #if os(macOS)
+            .toolbarBackground(.ultraThinMaterial, for: .windowToolbar)
+            #else
+            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+            #endif
             .tint(Theme.interactive)
     }
 
@@ -54,6 +63,11 @@ extension View {
             .background(Theme.canvas)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            #if os(macOS)
+            .toolbarBackground(.ultraThinMaterial, for: .windowToolbar)
+            #else
+            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+            #endif
             .tint(Theme.interactive)
     }
 }
@@ -69,6 +83,352 @@ extension ToolbarContent {
         }
     }
 }
+
+/// Shared translucent chrome for custom headers and footers. The theme tint is
+/// deliberately layered below the material so custom palettes remain visible
+/// without turning the bar into a flat opaque block.
+struct BellGlassBarBackground: View {
+    let tint: Color
+    let separator: Color
+    var tintOpacity: Double = 0.28
+    var reduceTransparency = false
+    var separatorEdge: SeparatorEdge = .bottom
+
+    enum SeparatorEdge {
+        case top
+        case bottom
+    }
+
+    var body: some View {
+        ZStack {
+            if reduceTransparency {
+                Rectangle().fill(tint)
+            } else {
+                Rectangle().fill(.ultraThinMaterial)
+                Rectangle().fill(tint.opacity(tintOpacity))
+            }
+        }
+        .overlay(alignment: separatorEdge == .top ? .top : .bottom) {
+            Rectangle()
+                .fill(separator.opacity(reduceTransparency ? 0.9 : 0.72))
+                .frame(height: 0.5)
+        }
+    }
+}
+
+/// Titlebar glass that samples the desktop and other windows behind the app.
+/// `.ultraThinMaterial` alone only samples Bell Link's own opaque canvas, so it
+/// can look translucent while still hiding the desktop completely.
+struct BellTitlebarGlassBackground: View {
+    let tint: Color
+    let separator: Color
+    var tintOpacity: Double = 0.10
+    var reduceTransparency = false
+    var separatorEdge: BellGlassBarBackground.SeparatorEdge = .bottom
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ZStack {
+            #if os(macOS)
+            BellBehindWindowMaterial()
+                .opacity(reduceTransparency ? 0 : 1)
+            #else
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .opacity(reduceTransparency ? 0 : 1)
+            #endif
+
+            if reduceTransparency {
+                Rectangle().fill(tint)
+            } else {
+                Rectangle().fill(tint.opacity(tintOpacity * 0.42))
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(colorScheme == .dark ? 0.05 : 0.10),
+                        Color.clear
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+        }
+        .overlay(alignment: separatorEdge == .top ? .top : .bottom) {
+            Rectangle()
+                .fill(separator.opacity(reduceTransparency ? 0.75 : 0.34))
+                .frame(height: 0.5)
+        }
+        .ignoresSafeArea(edges: .top)
+    }
+}
+
+#if os(macOS)
+private struct BellBehindWindowMaterial: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        configure(view)
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        configure(nsView)
+    }
+
+    private func configure(_ view: NSVisualEffectView) {
+        view.material = .titlebar
+        view.blendingMode = .behindWindow
+        view.state = .active
+        view.alphaValue = 0.82
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor.clear.cgColor
+    }
+}
+#endif
+
+enum BellSurfaceVariant: Equatable {
+    case canvas
+    case sidebar
+    case flat
+    case raised
+    case interactive
+    case selected
+    case floating
+    case callout
+}
+
+/// Semantic surface treatment used by cards, grouped settings, and callouts.
+/// It keeps hierarchy in the fill and highlight rather than relying on heavy borders.
+struct BellSurfaceModifier: ViewModifier {
+    let variant: BellSurfaceVariant
+    let cornerRadius: CGFloat
+    let tint: Color?
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.resolvedTheme) private var theme
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .background { shape.fill(surfaceFill) }
+            .overlay {
+                if variant != .canvas {
+                    shape.strokeBorder(borderColor, lineWidth: 0.75)
+                }
+            }
+            .overlay {
+                if variant != .canvas && !reduceTransparency {
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(colorScheme == .dark ? 0.09 : 0.72),
+                                Color.white.opacity(0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.55
+                    )
+                }
+            }
+            .shadow(color: shadowColor, radius: shadowRadius, x: 0, y: shadowY)
+    }
+
+    private var surfaceFill: Color {
+        switch variant {
+        case .canvas:
+            return .clear
+        case .sidebar:
+            return theme.drawerBackground
+        case .flat:
+            return theme.chipFill
+        case .raised:
+            return theme.composerBackground
+        case .interactive:
+            return tint ?? theme.chipFill
+        case .selected:
+            return tint ?? theme.accent.opacity(colorScheme == .dark ? 0.18 : 0.12)
+        case .floating:
+            return theme.composerBackground
+        case .callout:
+            return tint ?? theme.chipFill
+        }
+    }
+
+    private var borderColor: Color {
+        switch variant {
+        case .selected:
+            return theme.accent.opacity(colorScheme == .dark ? 0.34 : 0.30)
+        case .canvas:
+            return .clear
+        default:
+            return theme.separator.opacity(reduceTransparency ? 1 : 0.86)
+        }
+    }
+
+    private var shadowColor: Color {
+        switch variant {
+        case .raised, .floating:
+            return Color.black.opacity(colorScheme == .dark ? 0.22 : 0.055)
+        default:
+            return .clear
+        }
+    }
+
+    private var shadowRadius: CGFloat {
+        switch variant {
+        case .floating: return 18
+        case .raised: return 14
+        default: return 0
+        }
+    }
+
+    private var shadowY: CGFloat {
+        switch variant {
+        case .floating: return 8
+        case .raised: return 4
+        default: return 0
+        }
+    }
+}
+
+extension View {
+    func bellSurface(
+        _ variant: BellSurfaceVariant,
+        cornerRadius: CGFloat = Theme.Radius.card,
+        tint: Color? = nil
+    ) -> some View {
+        modifier(BellSurfaceModifier(variant: variant, cornerRadius: cornerRadius, tint: tint))
+    }
+}
+
+/// Shared 32-point toolbar control treatment for the custom macOS chrome.
+struct BellToolbarIconButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        BellToolbarIconButtonBody(configuration: configuration)
+    }
+}
+
+private struct BellToolbarIconButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    @Environment(\.resolvedTheme) private var theme
+    @State private var isHovered = false
+
+    var body: some View {
+        configuration.label
+            .foregroundStyle(theme.toolbarForeground)
+            .frame(width: 32, height: 32)
+            .background(
+                (configuration.isPressed
+                    ? theme.chipFill.opacity(1.55)
+                    : (isHovered ? theme.chipFill : .clear)),
+                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(
+                        theme.separator.opacity(isHovered || configuration.isPressed ? 0.95 : 0.45),
+                        lineWidth: 0.7
+                    )
+            }
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(.easeOut(duration: 0.12), value: isHovered)
+            .onHover { hovering in
+                isHovered = hovering
+            }
+    }
+}
+
+#if os(macOS)
+/// Custom traffic lights for the titlebar-less glass window. Keeping these in
+/// SwiftUI makes their hit targets, labels, and hover state match the rest of
+/// the custom chrome while delegating the actual window actions to AppKit.
+struct BellWindowControls: View {
+    @State private var hoveredControl: Control?
+
+    var body: some View {
+        HStack(spacing: 7) {
+            control(.close)
+            control(.minimize)
+            control(.zoom)
+        }
+        .frame(height: 36)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Window controls")
+    }
+
+    private func control(_ control: Control) -> some View {
+        Button {
+            perform(control)
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(control.color)
+                if hoveredControl == control {
+                    Image(systemName: control.symbol)
+                        .font(.system(size: 7, weight: .bold))
+                        .foregroundStyle(Color.black.opacity(0.72))
+                }
+            }
+            .frame(width: 13, height: 13)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered in
+            withAnimation(.easeOut(duration: 0.1)) {
+                hoveredControl = isHovered ? control : nil
+            }
+        }
+        .accessibilityLabel(control.label)
+        .accessibilityIdentifier("window.\(control.rawValue)")
+        .help(control.label)
+    }
+
+    private func perform(_ control: Control) {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return }
+        switch control {
+        case .close:
+            window.performClose(nil)
+        case .minimize:
+            window.performMiniaturize(nil)
+        case .zoom:
+            window.performZoom(nil)
+        }
+    }
+
+    private enum Control: String, CaseIterable, Hashable {
+        case close, minimize, zoom
+
+        var label: String {
+            switch self {
+            case .close: return "Close window"
+            case .minimize: return "Minimize window"
+            case .zoom: return "Enter full screen"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .close: return "xmark"
+            case .minimize: return "minus"
+            case .zoom: return "plus"
+            }
+        }
+
+        var color: Color {
+            switch self {
+            case .close: return Color(red: 1.0, green: 0.37, blue: 0.34)
+            case .minimize: return Color(red: 1.0, green: 0.74, blue: 0.18)
+            case .zoom: return Color(red: 0.16, green: 0.78, blue: 0.25)
+            }
+        }
+    }
+}
+#endif
 
 // MARK: - Section header
 

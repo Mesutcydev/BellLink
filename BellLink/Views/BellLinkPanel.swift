@@ -21,10 +21,7 @@ struct BellLinkPanel<Content: View>: View {
             VStack(spacing: 0) {
                 content()
             }
-            .background {
-                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                    .fill(Color(uiColor: .secondarySystemGroupedBackground))
-            }
+            .bellSurface(.raised, cornerRadius: Theme.Radius.card)
 
             if let footer {
                 Text(footer)

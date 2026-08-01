@@ -111,7 +111,13 @@ struct ThemeColorEditorRow: View {
     }
 
     private func commitHex() {
-        let next = ThemeColor(hex: hexText)
+        guard let next = ThemeColor(validatedHex: hexText) else {
+            // Keep the last valid value visible instead of silently replacing a
+            // typo with black.
+            hexText = color.hexString
+            pickerColor = color.color
+            return
+        }
         hexText = next.hexString
         pickerColor = next.color
         onChange(next)
