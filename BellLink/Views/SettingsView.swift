@@ -77,7 +77,6 @@ struct SettingsView: View {
                 }
             }
         }
-        .task { await engine.refreshModels() }
         .sheet(item: $legalSheet) { document in
             LegalDocumentSheet(document: document)
                 .frame(minWidth: 560, idealWidth: 720, minHeight: 520, idealHeight: 680)
