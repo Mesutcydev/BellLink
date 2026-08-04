@@ -884,7 +884,8 @@ final class AgentEngine: ObservableObject {
         streamHasMeaningfulContent = false
         await ttftGate.reset()
         let messages = routedHistory.isEmpty ? history : routedHistory
-        let threshold = await TTFTMetricsStore.shared.threshold(providerID: provider.id, modelID: model)
+        let learnedThreshold = await TTFTMetricsStore.shared.threshold(providerID: provider.id, modelID: model)
+        let threshold = min(90, max(30, learnedThreshold))
         let gate = ttftGate
 
         return try await withThrowingTaskGroup(of: LLMResponse.self) { group in
@@ -919,9 +920,14 @@ final class AgentEngine: ObservableObject {
                 )
             }
             group.addTask {
-                // Stall clock — never returns a response; only throws timeout or waits to be cancelled.
-                let deadline = Date().addingTimeInterval(threshold)
-                while Date() < deadline {
+                // Use a sliding stall clock. A connected stream that is
+                // emitting reasoning/tool deltas gets more time, while a
+                // genuinely silent request still reroutes instead of hanging
+                // until URLSession's much longer transport timeout.
+                let hardDeadline = Date().addingTimeInterval(120)
+                var stallDeadline = Date().addingTimeInterval(threshold)
+                var observedProgressAt = await gate.lastProgressAt
+                while Date() < hardDeadline {
                     try await Task.sleep(nanoseconds: 200_000_000)
                     try Task.checkCancellation()
                     if await gate.hasMeaningfulContent {
@@ -931,6 +937,12 @@ final class AgentEngine: ObservableObject {
                         }
                         throw CancellationError()
                     }
+                    let progressAt = await gate.lastProgressAt
+                    if progressAt > observedProgressAt {
+                        observedProgressAt = progressAt
+                        stallDeadline = min(hardDeadline, Date().addingTimeInterval(threshold))
+                    }
+                    if Date() >= stallDeadline { break }
                 }
                 if await gate.hasMeaningfulContent {
                     throw CancellationError()
