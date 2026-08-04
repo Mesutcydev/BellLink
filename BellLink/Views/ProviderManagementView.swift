@@ -14,7 +14,7 @@ struct ProviderManagementView: View {
                     providerRow(provider)
                 }
             } footer: {
-                Text("Keys stay in Keychain. Paste to save — drafts are never prefilled from storage.")
+                Text("Keys stay in this Mac’s local Keychain. Older builds’ keys must be saved once here; Bell Link no longer probes iCloud Keychain at launch. Drafts are never prefilled from storage.")
             }
 
             Section {
@@ -75,7 +75,6 @@ struct ProviderManagementView: View {
         } message: {
             Text(keyError ?? "")
         }
-        .task { await engine.refreshModels() }
     }
 
     private var keyProviders: [any LLMProvider] {
