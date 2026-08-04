@@ -39,9 +39,20 @@ enum ProviderCredentials {
 
     /// One-shot warm for known BYOK providers. Call from app launch before first frame work.
     static func warmKnownProviders() {
+        #if os(macOS)
+        // One local-only query avoids one Keychain authorization attempt per
+        // saved provider during startup.
+        let accounts = Keychain.localProviderAccounts()
+        lock.lock()
+        for id in ProviderID.allKnown where !ProviderID.isApple(id) {
+            statusCache[id] = accounts.contains(Keychain.providerKey(id))
+        }
+        lock.unlock()
+        #else
         for id in ProviderID.allKnown where !ProviderID.isApple(id) {
             _ = isConnected(id)
         }
+        #endif
     }
 
     /// Call after a Keychain write/clear for a provider so UI observes the change.
