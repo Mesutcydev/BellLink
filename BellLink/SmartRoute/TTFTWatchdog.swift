@@ -41,15 +41,18 @@ actor TTFTMetricsStore {
         let list = samples[key] ?? []
         let baseline: TimeInterval
         switch providerID {
-        case "groq": baseline = 4
-        case "deepseek", "mistral", "gemini": baseline = 8
-        case "custom": baseline = 12
-        default: baseline = 10
+        // This is a safety window, not a user-facing latency target. Ten
+        // seconds is too short for cold starts, provider queues, and models
+        // that emit hidden reasoning before their first visible token.
+        case "groq": baseline = 20
+        case "deepseek", "mistral", "gemini": baseline = 30
+        case "custom": baseline = 30
+        default: baseline = 30
         }
         guard list.count >= 3 else { return baseline }
         let sorted = list.sorted()
         let p75 = sorted[Int(Double(sorted.count - 1) * 0.75)]
-        return min(45, max(baseline, p75 * 1.75))
+        return min(90, max(baseline, p75 * 1.75))
     }
 
     private func persist() {
@@ -64,24 +67,28 @@ actor TTFTProgressGate {
     private(set) var hasMeaningfulContent = false
     private(set) var requestStartedAt = Date()
     private(set) var firstMeaningfulAt: Date?
-    private let meaningfulMinChars = 8
+    private(set) var lastProgressAt = Date()
 
     func reset() {
         hasMeaningfulContent = false
         requestStartedAt = Date()
         firstMeaningfulAt = nil
+        lastProgressAt = requestStartedAt
     }
 
     func observeText(_ partial: String) {
-        guard !hasMeaningfulContent else { return }
         let trimmed = partial.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count >= meaningfulMinChars else { return }
+        guard !trimmed.isEmpty else { return }
+        lastProgressAt = Date()
+        guard !hasMeaningfulContent else { return }
         hasMeaningfulContent = true
         firstMeaningfulAt = Date()
     }
 
     func markProgress() {
-        // Presence of reasoning/tool activity is recorded by refreshing the waiter externally.
+        // Reasoning and tool-call deltas are real provider progress even though
+        // they do not produce visible assistant text yet.
+        lastProgressAt = Date()
     }
 
     func ttftIfAvailable() -> TimeInterval? {
