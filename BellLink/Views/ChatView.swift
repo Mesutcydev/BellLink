@@ -107,11 +107,19 @@ struct ChatView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             ingestShareDraftIfNeeded()
         }
-        .fileImporter(
-            isPresented: $showFileImporter,
-            allowedContentTypes: [.item],
-            allowsMultipleSelection: true
-        ) { handleFileImport($0) }
+        .background {
+            // File-only open panel (public.data + attachment UTIs). Never mix
+            // with folder UTIs — that greys out selections in Files/open panels.
+            FilesImportPresenter(
+                isPresented: $showFileImporter,
+                kind: .file,
+                allowsMultipleSelection: true,
+                onPick: { urls in
+                    Task { await loadFiles(urls) }
+                },
+                onCancel: {}
+            )
+        }
     }
 
     private var chatWorkspace: some View {
@@ -599,15 +607,6 @@ struct ChatView: View {
         }
         pendingAttachments.append(contentsOf: added)
         photoItems = []
-    }
-
-    private func handleFileImport(_ result: Result<[URL], Error>) {
-        switch result {
-        case .failure(let error):
-            engine.lastError = error.localizedDescription
-        case .success(let urls):
-            Task { await loadFiles(urls) }
-        }
     }
 
     private func loadFiles(_ urls: [URL]) async {

@@ -129,13 +129,19 @@ struct ThemeStudioView: View {
         ) { _ in
             exportDocument = nil
         }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
-            switch result {
-            case .success(let url):
-                Task { await importTheme(from: url) }
-            case .failure(let error):
-                importError = error.localizedDescription
-            }
+        .background {
+            // JSON-only file import — never mix with folder UTIs.
+            FilesImportPresenter(
+                isPresented: $showImporter,
+                kind: .file,
+                contentTypes: [.json],
+                allowsMultipleSelection: false,
+                onPick: { urls in
+                    guard let url = urls.first else { return }
+                    Task { await importTheme(from: url) }
+                },
+                onCancel: {}
+            )
         }
         .alert("Import Failed", isPresented: Binding(
             get: { importError != nil },

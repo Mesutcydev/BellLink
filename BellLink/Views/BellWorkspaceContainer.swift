@@ -50,11 +50,15 @@ struct BellWorkspaceContainer<Content: View>: View {
                 chatPanel(clamped: clamped, sidebarWidth: width, screenWidth: geo.size.width)
                     .zIndex(1)
 
-                // When open, offset does not shrink the chat panel's layout hit box.
-                // A dedicated peek strip owns dismiss/drag; the sidebar keeps the rest.
-                if clamped > 0.55 {
-                    peekDismissStrip(clamped: clamped, sidebarWidth: width, screenWidth: geo.size.width)
-                        .zIndex(2)
+                // Close-drag / tap-dismiss. Stay mounted while `isDragging` so
+                // crossing 0.55 mid-swipe cannot drop onEnded and stick the drawer.
+                if isDragging || clamped > 0.08 {
+                    interactiveDismissLayer(
+                        clamped: clamped,
+                        sidebarWidth: width,
+                        screenWidth: geo.size.width
+                    )
+                    .zIndex(2)
                 }
 
                 // Keep the edge-pan strip mounted for the whole open gesture.
@@ -148,33 +152,34 @@ struct BellWorkspaceContainer<Content: View>: View {
             )
             // Offset keeps the layout hit box in place — disable chat hits once the
             // drawer owns the leading region so New conversation / rows stay tappable.
-            .allowsHitTesting(clamped <= 0.55)
-            // Mid-open: full-panel dismiss/drag while sidebar hits are still gated.
-            .overlay {
-                if clamped > 0.08 && clamped <= 0.55 {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture { settle(open: false) }
-                        .gesture(panelDrag(width: sidebarWidth))
-                }
-            }
+            .allowsHitTesting(clamped <= 0.55 && !isDragging)
             .accessibilityHidden(clamped > 0.85)
     }
 
-    /// Trailing chat peek only — dismiss + close-drag without covering the sidebar.
+    /// Peek-only while fully open; full-bleed once dragging so the gesture
+    /// survives the 0.55 progress threshold.
     @ViewBuilder
-    private func peekDismissStrip(clamped: CGFloat, sidebarWidth: CGFloat, screenWidth: CGFloat) -> some View {
-        let peekWidth = max(screenWidth - sidebarWidth * clamped, 88)
+    private func interactiveDismissLayer(
+        clamped: CGFloat,
+        sidebarWidth: CGFloat,
+        screenWidth: CGFloat
+    ) -> some View {
+        let fullBleed = isDragging || clamped <= 0.55
+        let peekWidth = max(screenWidth - sidebarWidth * min(max(clamped, 0), 1), 88)
+        let hitWidth = fullBleed ? screenWidth : peekWidth
         HStack(spacing: 0) {
             if !isRTL {
                 Spacer(minLength: 0)
                     .allowsHitTesting(false)
             }
             Color.clear
-                .frame(width: peekWidth)
+                .frame(width: hitWidth)
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
-                .onTapGesture { settle(open: false) }
+                .onTapGesture {
+                    guard !isDragging else { return }
+                    settle(open: false)
+                }
                 .gesture(panelDrag(width: sidebarWidth))
             if isRTL {
                 Spacer(minLength: 0)
@@ -241,11 +246,15 @@ struct BellWorkspaceContainer<Content: View>: View {
         isDragging = false
         dragAxis = .undecided
         let projected = dragStartProgress + (translation + velocity * 0.12) / max(width, 1)
-        if velocity < -720 {
+        if velocity < -520 || translation < -width * 0.18 {
             settle(open: false)
             return
         }
-        settle(open: projected > 0.42 || velocity > 720)
+        if velocity > 720 {
+            settle(open: true)
+            return
+        }
+        settle(open: projected > 0.38)
     }
 
     // MARK: - Animation

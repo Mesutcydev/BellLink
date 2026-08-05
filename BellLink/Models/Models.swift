@@ -21,6 +21,25 @@ struct Attachment: Identifiable, Codable, Equatable, Sendable {
     }
 
     var isImage: Bool { mimeType.hasPrefix("image/") }
+
+    var isPDF: Bool {
+        mimeType == "application/pdf"
+            || mimeType == "application/x-pdf"
+            || filename.lowercased().hasSuffix(".pdf")
+    }
+
+    var isPlainTextLike: Bool {
+        if mimeType.hasPrefix("text/") { return true }
+        let lower = mimeType.lowercased()
+        if lower.contains("json") || lower.contains("xml") || lower.contains("javascript") {
+            return true
+        }
+        let ext = (filename as NSString).pathExtension.lowercased()
+        return [
+            "txt", "md", "markdown", "json", "xml", "yml", "yaml", "toml",
+            "csv", "swift", "py", "js", "ts", "tsx", "css", "html", "htm",
+        ].contains(ext)
+    }
 }
 
 enum ResponseFeedback: String, Codable, Equatable {

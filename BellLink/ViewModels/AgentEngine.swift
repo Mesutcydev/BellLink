@@ -432,10 +432,7 @@ final class AgentEngine: ObservableObject {
                 }
                 var prompt = msg.text
                 for att in msg.attachments where !att.isImage {
-                    if let text = String(data: att.data, encoding: .utf8) {
-                        let clipped = String(text.prefix(32_000))
-                        prompt += "\n\n--- Attached file: \(att.filename) ---\n\(clipped)\n---"
-                    }
+                    prompt += AttachmentTextExtractor.promptBlock(for: att)
                 }
                 history.append(.user(prompt.isEmpty ? "(attachment)" : prompt, images: images))
             case .assistant:
@@ -494,12 +491,7 @@ final class AgentEngine: ObservableObject {
 
         var prompt = trimmed
         for att in attachments where !att.isImage {
-            if let text = String(data: att.data, encoding: .utf8) {
-                let clipped = String(text.prefix(32_000))
-                prompt += "\n\n--- Attached file: \(att.filename) ---\n\(clipped)\n---"
-            } else {
-                prompt += "\n\n[Binary attachment \(att.filename) (\(att.data.count) bytes) — not inlined]"
-            }
+            prompt += AttachmentTextExtractor.promptBlock(for: att)
         }
 
         let userMsg = ChatMessage(role: .user, text: trimmed, attachments: attachments)
